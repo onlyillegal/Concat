@@ -556,6 +556,57 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         setTransform(clip.id, 1.0, 0.0, 0.0, 0.0)
     }
 
+    fun stepFrame(delta: Int) {
+        val fps = (_ui.value.view?.fps ?: 30.0).coerceAtLeast(1.0)
+        scrubTo(_ui.value.position + delta / fps)
+    }
+
+    fun jumpToStart() = scrubTo(0.0)
+
+    fun jumpToEnd() = scrubTo(_ui.value.view?.duration ?: 0.0)
+
+    fun trimFromNow() {
+        val clip = selectedClip() ?: return
+        val delta = _ui.value.position - clip.start
+        if (kotlin.math.abs(delta) > 0.01) trim(clip.id, "start", delta)
+    }
+
+    fun trimUntilNow() {
+        val clip = selectedClip() ?: return
+        val delta = _ui.value.position - clip.end
+        if (kotlin.math.abs(delta) > 0.01) trim(clip.id, "end", delta)
+    }
+
+    fun moveClipToStart() {
+        val clip = selectedClip() ?: return
+        move(clip.id, 0.0, LaneTarget.Existing(clip.trackId))
+    }
+
+    fun moveClipLeft() {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        val prevEnd = view.clips.filter { it.id != clip.id && it.end < clip.start - 0.01 }.maxOfOrNull { it.end } ?: 0.0
+        move(clip.id, prevEnd, LaneTarget.Existing(clip.trackId))
+    }
+
+    fun moveClipRight() {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        val nextStart = view.clips.filter { it.id != clip.id && it.start > clip.start + 0.01 }.minOfOrNull { it.start } ?: view.duration
+        move(clip.id, nextStart, LaneTarget.Existing(clip.trackId))
+    }
+
+    fun moveClipEnd() {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        move(clip.id, (view.duration - clip.duration).coerceAtLeast(0.0), LaneTarget.Existing(clip.trackId))
+    }
+
+    fun fillCanvas() {
+        val clip = selectedClip() ?: return
+        val nextScale = if (clip.scale > 1.05) 1.0 else 1.78
+        setTransform(clip.id, nextScale, 0.0, 0.0, clip.rotation)
+    }
     /**
      * The keyframe diamond: the selected clip's placement and opacity keyed
      * where the playhead is, or those keys taken off when it already sits
