@@ -17,9 +17,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.AndroidExternalSurface
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,11 +66,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
@@ -240,7 +245,42 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew) panel = null
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
+    var showGrid by remember { mutableStateOf(false) }
+    var hideOverlays by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val shortcutStore = remember { KeyboardShortcutStore(application) }
+    val editorFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { editorFocus.requestFocus() }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(ConcatColors.page)
+            .safeDrawingPadding()
+            .focusRequester(editorFocus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                when (shortcutStore.match(event)) {
+                    EditorAction.PLAY_PAUSE -> { model.togglePlay(); true }
+                    EditorAction.PREV_FRAME -> { model.stepFrame(-1); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); true }
+                    EditorAction.NEXT_FRAME -> { model.stepFrame(1); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); true }
+                    EditorAction.JUMP_START -> { model.jumpToStart(); true }
+                    EditorAction.JUMP_END -> { model.jumpToEnd(); true }
+                    EditorAction.SPLIT -> { model.split(); true }
+                    EditorAction.TOGGLE_KEYFRAME -> { model.toggleKeyframe(); true }
+                    EditorAction.TRIM_FROM_NOW -> { model.trimFromNow(); true }
+                    EditorAction.TRIM_UNTIL_NOW -> { model.trimUntilNow(); true }
+                    EditorAction.MOVE_CLIP_START -> { model.moveClipToStart(); true }
+                    EditorAction.MOVE_CLIP_LEFT -> { model.moveClipLeft(); true }
+                    EditorAction.MOVE_CLIP_RIGHT -> { model.moveClipRight(); true }
+                    EditorAction.MOVE_CLIP_END -> { model.moveClipEnd(); true }
+                    EditorAction.UNDO -> { model.undo(); true }
+                    EditorAction.REDO -> { model.redo(); true }
+                    EditorAction.DELETE -> { model.delete(); true }
+                    null -> false
+                }
+            },
+    ) {
         val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
         val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
@@ -267,22 +307,69 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     Box(Modifier.size(w, h).background(Color.Black)) {
                         PreviewSurface(model, Modifier.fillMaxSize())
                         if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
-                        PreviewOverlay(
-                            view = view,
-                            position = ui.position,
-                            selected = if (inlineEdit != null) null else ui.selected,
-                            mainTrackId = mainTrackId,
-                            bounds = ui.bounds,
-                            onSelect = {
-                                model.select(it)
-                                if (it != null) menu = Menu.Root
-                            },
-                            onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
-                            onEditText = {
-                                model.pause()
-                                inlineEdit = it
-                            },
-                        )
+                        if (!hideOverlays) {
+                            PreviewOverlay(
+                                view = view,
+                                position = ui.position,
+                                selected = if (inlineEdit != null) null else ui.selected,
+                                mainTrackId = mainTrackId,
+                                bounds = ui.bounds,
+                                onSelect = {
+                                    model.select(it)
+                                    if (it != null) menu = Menu.Root
+                                },
+                                onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
+                                onEditText = {
+                                    model.pause()
+                                    inlineEdit = it
+                                },
+                            )
+                        }
+                        if (showGrid) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val color = Color.White.copy(alpha = 0.28f)
+                                val stroke = 1.dp.toPx()
+                                drawLine(color, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), strokeWidth = stroke)
+                                drawLine(color, Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), strokeWidth = stroke)
+                                drawLine(color, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), strokeWidth = stroke)
+                                drawLine(color, Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), strokeWidth = stroke)
+                            }
+                        }
+                        Row(
+                            Modifier.align(Alignment.TopEnd).padding(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (hideOverlays) ConcatColors.accent else Color.Black.copy(alpha = 0.55f))
+                                    .clickable { hideOverlays = !hideOverlays }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text("Eye", style = ConcatType.badge.copy(fontSize = 10.sp), color = if (hideOverlays) ConcatColors.onAccent else Color.White)
+                            }
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (showGrid) ConcatColors.accent else Color.Black.copy(alpha = 0.55f))
+                                    .clickable { showGrid = !showGrid }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text("Grid", style = ConcatType.badge.copy(fontSize = 10.sp), color = if (showGrid) ConcatColors.onAccent else Color.White)
+                            }
+                            if (selected != null) {
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .clickable { model.fillCanvas() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text("Fill", style = ConcatType.badge.copy(fontSize = 10.sp), color = Color.White)
+                                }
+                            }
+                        }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
                                 InlineTextEditor(clip, w, h, onDone = { content ->
@@ -312,6 +399,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 },
                 fullscreen = fullscreen,
                 onPlay = model::togglePlay,
+                onPrevFrame = { model.stepFrame(-1) },
+                onNextFrame = { model.stepFrame(1) },
+                onJumpStart = model::jumpToStart,
+                onJumpEnd = model::jumpToEnd,
                 onUndo = model::undo,
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
@@ -348,6 +439,29 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             },
                             cover = coverImage,
                         )
+                    }
+                    if (selected != null && selected.placeable) {
+                        val at = ((ui.position - selected.start) / selected.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
+                        val keyed = selected.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * selected.duration.coerceAtLeast(1e-6)))
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(Radii.md))
+                                .background(ConcatColors.raised.copy(alpha = 0.92f))
+                                .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.md))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ConcatIcon(
+                                if (keyed) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,
+                                tint = if (keyed) ConcatColors.accent else ConcatColors.fg,
+                                size = 16.dp,
+                            )
+                            Text("Transform keyframe", style = ConcatType.label, color = ConcatColors.fg)
+                            Switch(checked = keyed, onCheckedChange = { model.toggleKeyframe() })
+                        }
                     }
                     PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
@@ -402,6 +516,46 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 }
 
                 if (!imeVisible) {
+                    if (selected != null) {
+                        val quickActions = if (selected.trackId == mainTrackId) {
+                            listOf(
+                                "From Start" to model::moveClipToStart,
+                                "From Now" to model::trimFromNow,
+                                "Split" to model::split,
+                                "Until Now" to model::trimUntilNow,
+                                "Until End" to model::moveClipEnd,
+                            )
+                        } else {
+                            listOf(
+                                "Move to start" to model::moveClipToStart,
+                                "Move to left" to model::moveClipLeft,
+                                "Move to right" to model::moveClipRight,
+                                "Move to end" to model::moveClipEnd,
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(ConcatColors.launchPanel)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = Spacing.sm, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            for ((label, action) in quickActions) {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(Radii.sm))
+                                        .background(ConcatColors.raised)
+                                        .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.sm))
+                                        .clickable(onClick = action)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Text(label, style = ConcatType.label, color = ConcatColors.fg)
+                                }
+                            }
+                        }
+                    }
                     val tools = toolsFor(
                         selected = selected,
                         menu = menu,
@@ -436,6 +590,30 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         ),
                     )
                     Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
+                    if (selected != null) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(ConcatColors.launchPanel)
+                                .padding(horizontal = Spacing.md, vertical = 6.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(Radii.md))
+                                    .background(ConcatColors.accent)
+                                    .clickable {
+                                        model.select(null)
+                                        panel = null
+                                        menu = Menu.Root
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("Done", style = ConcatType.label.copy(fontWeight = FontWeight.Bold), color = Color.Black)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -529,11 +707,16 @@ private fun Transport(
     keyframe: Boolean?,
     fullscreen: Boolean,
     onPlay: () -> Unit,
+    onPrevFrame: () -> Unit,
+    onNextFrame: () -> Unit,
+    onJumpStart: () -> Unit,
+    onJumpEnd: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onKeyframe: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -546,7 +729,39 @@ private fun Transport(
             style = ConcatType.timecode,
             modifier = Modifier.weight(1f),
         )
-        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).clickable(enabled = duration > 0, onClick = onJumpStart),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("|<", style = ConcatType.badge, color = if (duration > 0) ConcatColors.fg else ConcatColors.fgDim)
+            }
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).clickable(enabled = duration > 0) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onPrevFrame()
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("<|", style = ConcatType.badge, color = if (duration > 0) ConcatColors.fg else ConcatColors.fgDim)
+            }
+            IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).clickable(enabled = duration > 0) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNextFrame()
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("|>", style = ConcatType.badge, color = if (duration > 0) ConcatColors.fg else ConcatColors.fgDim)
+            }
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).clickable(enabled = duration > 0, onClick = onJumpEnd),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(">|", style = ConcatType.badge, color = if (duration > 0) ConcatColors.fg else ConcatColors.fgDim)
+            }
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
                 IconAction(
@@ -714,6 +929,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     }
 }
 
+
 /** A title's words edited where they sit: the keyboard up, the words over a dimmed frame. */
 @Composable
 private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone: (String) -> Unit) {
@@ -745,6 +961,7 @@ private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone
     }
 }
 
+
 @Composable
 private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
     var name by remember { mutableStateOf(current) }
@@ -757,6 +974,7 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (Stri
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
+
 
 /**
  * Said over the preview once it draws the slower way: this phone's graphics
