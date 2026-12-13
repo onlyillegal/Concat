@@ -229,8 +229,8 @@ fun Timeline(
             .fillMaxSize()
             .pointerInput(Unit) {
                 fun scaleNow() = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
-                val snapPx = 10.dp.toPx()
-                val handlePx = 16.dp.toPx()
+                val snapPx = 12.dp.toPx()
+                val handlePx = 24.dp.toPx()
                 val handleWidth = HANDLE.toPx()
 
                 /** The nearest snap point to any of [times] within reach, as (point, which time). */
