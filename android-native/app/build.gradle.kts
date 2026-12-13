@@ -74,7 +74,7 @@ android {
         // Compressed in the APK, as cargo-apk packs the Slint app's, so the
         // two sizes compare like for like. (AGP's default stores them
         // uncompressed for mmap, which is a bigger download.)
-        jniLibs.useLegacyPackaging = true
+        jniLibs.useLegacyPackaging = false
     }
 }
 
