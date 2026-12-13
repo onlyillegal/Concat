@@ -22,7 +22,7 @@
         </intent>
     </queries>
 
-    <application
+    <application android:largeHeap="true" android:hardwareAccelerated="true"
         android:name=".ConcatApplication"
         android:label="Concat"
         android:icon="@mipmap/ic_launcher"
