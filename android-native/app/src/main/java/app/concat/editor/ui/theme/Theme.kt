@@ -32,14 +32,14 @@ import app.concat.editor.api.ClipKind
 
 /** Surfaces, text, accent and status: dark.slint's values. */
 object ConcatColors {
-    val page = Color(0xFF0E0E10)
+    val page = Color(0xFF000000)
     val launchPanel = Color(0xFF161619)
     val launchRaised = Color(0xFF1E1E22)
     val launchField = Color(0xFF26262B)
     val fieldActive = Color(0xFF313138)
     val panel = Color(0xFF212123)
     val raised = Color(0xFF2B2B2E)
-    val well = Color(0xFF19191B)
+    val well = Color(0xFF08080A)
     val line = Color(0x1AFFFFFF)
     val lineStrong = Color(0x33FFFFFF)
 
