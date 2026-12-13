@@ -48,18 +48,18 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
     }
     private val peaks = LruCache<String, Peaks>(48)
     private val pending = HashSet<Any>()
-    private val refused = HashSet<Any>()
-    private val gate = Semaphore(2)
+    private val failures = HashMap<Any, Int>()
+    private val gate = Semaphore(6)
 
     /** The strip for [key], or the nearest one held for the same stretch, or null while it loads. */
     fun strip(key: StripKey): ImageBitmap? {
         strips.get(key)?.let { return it }
-        if (key !in pending && key !in refused) {
+        if (key !in pending && (failures[key] ?: 0) < 3) {
             pending += key
             scope.launch(Dispatchers.Main) {
                 try {
                     val image = gate.withPermit {
-                        val bytes = api.mediaFilmstrip(key.file, key.from, key.to, key.count, key.height)
+                        val bytes = withContext(Dispatchers.IO) { api.mediaFilmstrip(key.file, key.from, key.to, key.count, key.height) }
                         withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
                     }
                     if (image != null) {
@@ -67,13 +67,13 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
                         nearest.put(key.range, image)
                         version++
                     } else {
-                        refused += key
+                        failures[key] = (failures[key] ?: 0) + 1
                     }
                 } catch (error: Exception) {
                     // An engine without the method, a file that will not decode:
                     // the clip keeps its plain colour.
                     Log.w(TAG, "no filmstrip for ${key.file}: ${error.message}")
-                    refused += key
+                    failures[key] = (failures[key] ?: 0) + 1
                 } finally {
                     pending -= key
                 }
@@ -86,16 +86,16 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
     fun peaks(projectPath: String?, file: String): Peaks? {
         peaks.get(file)?.let { return it }
         val key = "peaks:$file"
-        if (key !in pending && key !in refused) {
+        if (key !in pending && (failures[key] ?: 0) < 3) {
             pending += key
             scope.launch(Dispatchers.Main) {
                 try {
-                    val outline = gate.withPermit { api.mediaPeaks(projectPath, file, PER_SECOND) }
+                    val outline = gate.withPermit { withContext(Dispatchers.IO) { api.mediaPeaks(projectPath, file, PER_SECOND) } }
                     peaks.put(file, outline)
                     version++
                 } catch (error: Exception) {
                     Log.w(TAG, "no peaks for $file: ${error.message}")
-                    refused += key
+                    failures[key] = (failures[key] ?: 0) + 1
                 } finally {
                     pending -= key
                 }
@@ -106,7 +106,7 @@ class MediaCache(private val api: ConcatApi, private val scope: CoroutineScope) 
 
     companion object {
         private const val TAG = "concat-media"
-        private const val STRIP_BYTES = 24 * 1024 * 1024
+        private val STRIP_BYTES = if (Runtime.getRuntime().maxMemory() >= 512L * 1024 * 1024) 128 * 1024 * 1024 else 32 * 1024 * 1024
         const val PER_SECOND = 20
 
         /** The strip counts asked for: a few sizes, so zooming reuses strips rather than asking anew at every step. */
