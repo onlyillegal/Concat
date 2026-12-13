@@ -12,6 +12,18 @@ import androidx.activity.compose.BackHandler
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import app.concat.editor.ui.editor.EditorAction
+import app.concat.editor.ui.editor.KeyboardShortcutStore
+import app.concat.editor.ui.editor.ShortcutBinding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -152,6 +164,8 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                 }
                 if (noLog) Text(stringResource(R.string.phoneSettings_noLog), color = Palette.muted, fontSize = 12.sp)
             }
+            item { Heading("Keyboard Shortcuts") }
+            item { KeyboardShortcutsSection() }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
@@ -281,4 +295,69 @@ private fun shareLatestLog(context: Context): Boolean {
     send.clipData = ClipData.newRawUri(newest.name, uri)
     context.startActivity(Intent.createChooser(send, context.getString(R.string.phoneSettings_shareLog)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     return true
+}
+@Composable
+private fun KeyboardShortcutsSection() {
+    val context = LocalContext.current
+    val store = remember { KeyboardShortcutStore(context) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var capturing by remember { mutableStateOf<EditorAction?>(null) }
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (action in EditorAction.entries) {
+            val binding = remember(refresh, action) { store.binding(action) }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .clickable { capturing = action }
+                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(action.label, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(binding.format(), color = Palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(
+            onClick = {
+                store.resetDefaults()
+                refresh++
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Reset shortcuts to defaults") }
+    }
+
+    capturing?.let { target ->
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(target) { focusRequester.requestFocus() }
+        AlertDialog(
+            onDismissRequest = { capturing = null },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { capturing = null }) { Text("Cancel") } },
+            title = { Text("Map \"${target.label}\"") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.key != Key.CtrlLeft && event.key != Key.CtrlRight &&
+                                event.key != Key.ShiftLeft && event.key != Key.ShiftRight &&
+                                event.key != Key.AltLeft && event.key != Key.AltRight
+                            ) {
+                                store.setBinding(target, ShortcutBinding.fromEvent(event))
+                                refresh++
+                                capturing = null
+                                true
+                            } else false
+                        },
+                ) {
+                    Text("Press any key or shortcut combo on your keyboard now...", color = Palette.muted, fontSize = 14.sp)
+                }
+            },
+        )
+    }
 }
